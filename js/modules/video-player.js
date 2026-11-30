@@ -180,9 +180,12 @@
       removedSeconds: 0
     };
 
-    // Chốt an toàn: chỉ cắt khi phần quảng cáo ngắn (≤ 2 phút) và không chiếm quá 20% luồng
+    // Chốt an toàn: chỉ cắt khi phần quảng cáo ngắn (≤ 2 phút) và không chiếm quá 20% luồng.
+    // Ngoại lệ: phim ngắn tập (~2 phút/tập) bị gắn một clip ~35s, chiếm hơn 20% nhưng vẫn là một clip
+    // quảng cáo đơn lẻ (≤ 45s) và phần phim còn lại đủ dài → cắt được.
     const adCount = units.filter((u) => u.isAd).length;
-    if (!adCount || removedSeconds > 120 || removedSeconds > tOrig * 0.2) {
+    const isSingleShortAd = removedSeconds <= 45 && tOrig - removedSeconds >= 30;
+    if (!adCount || removedSeconds > 120 || (removedSeconds > tOrig * 0.2 && !isSingleShortAd)) {
       if (adCount) result.sponsorRangesCleaned = result.sponsorRangesOriginal;
       return result;
     }
@@ -2952,6 +2955,7 @@
         // 1. Nếu chưa có track phụ đề từ HLS manifest hiện tại, kiểm tra nguồn Film4K của phim
         if (!this.activeEpisodeSubTracks || !this.activeEpisodeSubTracks.vi) {
           const f4kMasterUrl =
+            movie.film4kSubEpisodes?.[epIndex]?.source ||
             movie.film4kEpisodes?.[epIndex]?.source ||
             movie.episodes?.[epIndex]?.altSources?.find((a) => a.isFilm4k)?.source ||
             "";

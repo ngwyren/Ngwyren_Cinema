@@ -821,32 +821,7 @@
   searchCatalogLocal(query) {
     const q = (query || "").trim().toLowerCase();
     if (!q) return [];
-    const qNorm = this.service.normalizeSearchText ? this.service.normalizeSearchText(q) : q;
-    const qTokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
-    const scored = [];
-    const movies = this.service.movies;
-    for (let i = 0; i < movies.length; i++) {
-      const m = movies[i];
-      if (!m) continue;
-      const t = m._titleLower || (m._titleLower = (m.title || "").toLowerCase());
-      const o = m._originLower || (m._originLower = (m.originTitle || "").toLowerCase());
-      const tNorm = m._titleNorm || (m._titleNorm = this.service.normalizeSearchText ? this.service.normalizeSearchText(m.title) : t);
-      const oNorm = m._originNorm || (m._originNorm = this.service.normalizeSearchText ? this.service.normalizeSearchText(m.originTitle) : o);
-      let score = 0;
-      if (t === q || o === q || (qNorm && (tNorm === qNorm || oNorm === qNorm))) score = 250;
-      else if (t.startsWith(q) || (qNorm && tNorm.startsWith(qNorm))) score = 180;
-      else if (o.startsWith(q) || (qNorm && oNorm.startsWith(qNorm))) score = 150;
-      else if (t.includes(q) || (qNorm && tNorm.includes(qNorm))) score = 110;
-      else if (o.includes(q) || (qNorm && oNorm.includes(qNorm))) score = 90;
-      else if (qTokens.length > 1 && qTokens.every((tk) => `${tNorm} ${oNorm}`.includes(tk))) score = 80;
-      else {
-        const meta = m._metaSearch || (m._metaSearch = `${(m.genres || []).join(" ")} ${(m.cast || []).join(" ")} ${m.director || ""}`.toLowerCase());
-        if (meta.includes(q)) score = 25;
-      }
-      if (score > 0) scored.push({ movie: m, score });
-    }
-    scored.sort((a, b) => b.score - a.score || (b.movie.year || 0) - (a.movie.year || 0));
-    return this.dedupeMovieList(scored.map((it) => it.movie));
+    return this.dedupeMovieList(this.service.rankSearch(q).map((it) => it.movie));
   },
 
   getDedicatedSearchChipMovies(chipKey = "trending") {
@@ -1415,7 +1390,7 @@
             : this.currentNav === "search-results"
             ? `<section class="vision-settings-banner">
                  <div class="vision-settings-banner-left">
-                   <h1 class="vision-hero-title">Kết quả tìm kiếm: "${(this.lastSearchQuery || "").replace(/"/g, '&quot;')}"</h1>
+                   <h1 class="vision-hero-title">Kết quả tìm kiếm: "${esc(this.lastSearchQuery || "")}"</h1>
                    <p style="color: rgba(255,255,255,0.65); font-size: 0.88rem; margin-top: 4px;">Tìm thấy ${list.length} tác phẩm trong kho phim</p>
                  </div>
                  <div class="vision-settings-banner-actions">
@@ -1462,8 +1437,8 @@
   renderMovieRequestCardHTML(query = "", hasResults = false) {
     const qStr = (query || "").trim();
     const titleHTML = hasResults
-      ? `Chưa có phần phim <span>"${qStr.replace(/"/g, "&quot;")}"</span> bạn tìm?`
-      : `Không tìm thấy <span>"${qStr.replace(/"/g, "&quot;")}"</span>?`;
+      ? `Chưa có phần phim <span>"${esc(qStr)}"</span> bạn tìm?`
+      : `Không tìm thấy <span>"${esc(qStr)}"</span>?`;
     const subText = hasResults
       ? `Nhập tên phần phim hoặc bản phim cụ thể. Hệ thống sẽ tự động quét đa nguồn, nạp phim và gửi email/thông báo cho bạn ngay.`
       : `Hệ thống AI sẽ tự động dò tìm nguồn phát chất lượng cao, nạp phim vào rạp và gửi email/thông báo cho bạn ngay.`;
@@ -1492,7 +1467,7 @@
           <!-- Main Action Bar (Unified Capsule) -->
           <div class="req-main-input-bar">
             <i class="fas fa-film req-main-input-icon"></i>
-            <input type="text" id="reqMovieTitleInput" class="req-main-input" value="${qStr.replace(/"/g, '&quot;')}" placeholder="Tên phim hoặc phần cụ thể cần nạp..." required autocomplete="off" />
+            <input type="text" id="reqMovieTitleInput" class="req-main-input" value="${esc(qStr)}" placeholder="Tên phim hoặc phần cụ thể cần nạp..." required autocomplete="off" />
             <input type="file" id="reqMovieImageFileInput" accept="image/*" style="display: none;" onchange="app.handleMovieRequestImageSelect(this)" />
             <button type="button" id="reqMovieImageBtn" class="req-action-icon-btn" onclick="document.getElementById('reqMovieImageFileInput').click()" title="Đính kèm ảnh poster hoặc screenshot">
               <i class="fas fa-camera"></i>
@@ -1792,7 +1767,7 @@
         break;
       case "search-results":
         base = this.lastSearchResults || [];
-        title = `Kết quả tìm kiếm: "${this.lastSearchQuery || ""}"`;
+        title = `Kết quả tìm kiếm: "${esc(this.lastSearchQuery || "")}"`;
         subtitle = "Tìm kiếm trên toàn bộ kho phim Ngwyren Cinema";
         break;
     }

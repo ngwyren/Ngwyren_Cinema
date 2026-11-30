@@ -6,9 +6,10 @@ Web xem phim Vietsub, giao diện đen trắng kiểu Apple TV.
 
 ## Tính năng
 
-- Hơn 1.600 phim lẻ, phim bộ và anime, có trọn bộ Studio Ghibli
+- Khoảng 3.300 phim lẻ, phim bộ và anime, có trọn bộ Studio Ghibli
 - Nhiều nguồn phát Vietsub, lồng tiếng và thuyết minh
-- Chọn chất lượng đến 4K, tự cắt quảng cáo chèn trong phim
+- Tự cắt quảng cáo chèn trong phim
+- Tìm kiếm không dấu, chịu gõ sai, tìm kèm năm phát hành
 - Lưu tiến độ xem và danh sách yêu thích
 - Dùng tốt trên điện thoại, iPad và máy tính
 

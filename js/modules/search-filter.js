@@ -47,60 +47,26 @@
   },
 
   _executeLocalSearch(query, dropdown) {
-    const q = query.toLowerCase();
-    const qNorm = this.service.normalizeSearchText ? this.service.normalizeSearchText(q) : q;
-    const qTokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
-    const scored = [];
-    const movies = this.service.movies;
-    for (let i = 0; i < movies.length; i++) {
-      const m = movies[i];
-      if (!m) continue;
-      const t = m._titleLower || (m._titleLower = (m.title || "").toLowerCase());
-      const o = m._originLower || (m._originLower = (m.originTitle || "").toLowerCase());
-      const tNorm = m._titleNorm || (m._titleNorm = this.service.normalizeSearchText ? this.service.normalizeSearchText(m.title) : t);
-      const oNorm = m._originNorm || (m._originNorm = this.service.normalizeSearchText ? this.service.normalizeSearchText(m.originTitle) : o);
-      let score = 0;
-
-      if (t === q || o === q || (qNorm && (tNorm === qNorm || oNorm === qNorm))) {
-        score = 250; // Trùng khớp hoàn toàn 100%
-      } else if (t.startsWith(q) || (qNorm && tNorm.startsWith(qNorm))) {
-        score = 180; // Tên tiếng Việt bắt đầu bằng từ khóa
-      } else if (o.startsWith(q) || (qNorm && oNorm.startsWith(qNorm))) {
-        score = 150; // Tên gốc bắt đầu bằng từ khóa (kể cả khi bỏ dấu : hay -)
-      } else if (t.includes(q) || (qNorm && tNorm.includes(qNorm))) {
-        score = 110; // Tên tiếng Việt chứa từ khóa
-      } else if (o.includes(q) || (qNorm && oNorm.includes(qNorm))) {
-        score = 90; // Tên gốc chứa từ khóa
-      } else if (qTokens.length > 1 && qTokens.every((tk) => `${tNorm} ${oNorm}`.includes(tk))) {
-        score = 80; // Khớp toàn bộ từ khóa rời rạc giữa tiếng Việt & tiếng Anh
-      } else {
-        const meta = m._metaSearch || (m._metaSearch = `${(m.genres || []).join(" ")} ${(m.cast || []).join(" ")} ${m.director || ""}`.toLowerCase());
-        if (meta.includes(q)) {
-          score = 25; // Chỉ nằm trong diễn viên / thể loại
-        }
-      }
-
-      if (score > 0) {
-        scored.push({ movie: m, score });
-      }
-    }
-
-    // Sắp xếp ưu tiên độ khớp từ khóa cao nhất lên đầu, tiếp đến năm phát hành
-    scored.sort((a, b) => b.score - a.score || (b.movie.year || 0) - (a.movie.year || 0));
-    const rawMatches = scored.map((it) => it.movie);
-    const quickMatches = (typeof this.dedupeMovieList === "function"
+    // Chấm điểm bằng bộ xếp hạng dùng chung của service (cùng thứ tự với trang kết quả đầy đủ)
+    const rawMatches = this.service.rankSearch(query).map((it) => it.movie);
+    const allLocal = typeof this.dedupeMovieList === "function"
       ? this.dedupeMovieList(rawMatches)
-      : rawMatches).slice(0, 8);
+      : rawMatches;
+    const quickMatches = allLocal.slice(0, 8);
 
     // Hiển thị kết quả khớp ngay lập tức nếu chưa submit
     if (!this._searchSubmitted) {
-      this.renderSearchDropdown(query, quickMatches, false);
+      this.renderSearchDropdown(query, quickMatches, false, allLocal.length);
     }
 
-    // 2. TÌM NÂNG CAO TRỰC TUYẾN PHIMAPI (Debounce 120ms để mở rộng kết quả)
+    // 2. TÌM NÂNG CAO TRỰC TUYẾN: chờ người dùng ngừng gõ 260ms để không gọi 3 nguồn cho từng phím
     if (this.searchDebounce) {
       clearTimeout(this.searchDebounce);
       this.searchDebounce = null;
+    }
+    if (query.length < 2) {
+      this.renderSearchDropdown(query, quickMatches, true, allLocal.length);
+      return;
     }
     this.searchDebounce = setTimeout(async () => {
       if (this._searchSubmitted) return;
@@ -114,17 +80,21 @@
         if (!this._searchSubmitted && currentInput === query) {
           this.lastSearchQuery = query;
           this.lastSearchResults = dedupedFull;
-          this.renderSearchDropdown(query, dedupedFull.slice(0, 8), true);
+          this.renderSearchDropdown(query, dedupedFull.slice(0, 8), true, dedupedFull.length);
         }
       } catch (e) {
         console.warn("[SearchFilter] live search error:", e);
       }
-    }, 120);
+    }, 260);
   },
 
-  renderSearchDropdown(query, results, isLiveDone) {
+  renderSearchDropdown(query, results, isLiveDone, totalCount) {
     const dropdown = document.getElementById("searchDropdown");
     if (!dropdown) return;
+    // Từ khóa do người dùng gõ: thoát ký tự khi chèn vào HTML và vào thuộc tính onclick
+    const safeQ = esc(query);
+    const argQ = `decodeURIComponent('${encodeURIComponent(query).replace(/'/g, "%27")}')`;
+    const total = Number.isFinite(totalCount) ? totalCount : results.length;
 
     // Ngăn chặn tuyệt đối dropdown mở đè lên kết quả tìm kiếm toàn trang khi đã submit
     if (this._searchSubmitted) {
@@ -135,7 +105,7 @@
 
     dropdown.innerHTML = `
       <div class="search-dropdown-header">
-        <span><i class="fas fa-magnifying-glass"></i> Kết quả cho "${query}"</span>
+        <span><i class="fas fa-magnifying-glass"></i> Kết quả cho "${safeQ}"</span>
         <span>${isLiveDone ? "Đã tìm trên Ngwyren Cinema" : "Đang tìm trực tuyến..."}</span>
       </div>
       ${
@@ -158,15 +128,15 @@
           `
               )
               .join("") +
-            `<button class="btn-sync-now" style="width: 100%; margin-top: 8px; padding: 9px;" onclick="app.showFullSearchResults('${query.replace(/'/g, "\\'")}')">
-              Xem toàn bộ kết quả cho "${query}" (${(this.lastSearchResults || results).length} phim)
+            `<button class="btn-sync-now" style="width: 100%; margin-top: 8px; padding: 9px;" onclick="app.showFullSearchResults(${argQ})">
+              Xem toàn bộ kết quả cho "${safeQ}" (${total} phim)
             </button>
-            <div style="text-align: center; margin-top: 6px; font-size: 0.78rem; color: rgba(255,255,255,0.6); cursor: pointer;" onclick="app.showFullSearchResults('${query.replace(/'/g, "\\'")}')">
+            <div style="text-align: center; margin-top: 6px; font-size: 0.78rem; color: rgba(255,255,255,0.6); cursor: pointer;" onclick="app.showFullSearchResults(${argQ})">
               <i class="fas fa-wand-magic-sparkles" style="color: #34c759; margin-right: 4px;"></i> Chưa có phần phim bạn tìm? Bấm để nạp ngay
             </div>`
           : `<div style="padding: 14px 12px; text-align: center; color: var(--text-secondary); font-size: 0.85rem;">
-              <div style="font-weight: 600; color: #fff; margin-bottom: 8px;">Không tìm thấy "${query}"</div>
-              <button class="btn-sync-now" style="width: 100%; padding: 8px 12px; font-size: 0.82rem; font-weight: 600;" onclick="app.showFullSearchResults('${query.replace(/'/g, "\\'")}')">
+              <div style="font-weight: 600; color: #fff; margin-bottom: 8px;">Không tìm thấy "${safeQ}"</div>
+              <button class="btn-sync-now" style="width: 100%; padding: 8px 12px; font-size: 0.82rem; font-weight: 600;" onclick="app.showFullSearchResults(${argQ})">
                 <i class="fas fa-bolt" style="margin-right: 5px;"></i> Yêu Cầu & Nạp Phim
               </button>
             </div>`

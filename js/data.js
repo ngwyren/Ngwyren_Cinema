@@ -17,6 +17,9 @@ const PHIMMOI_CONFIG = {
   film4kApiTitle: "https://film4k.net/api/title/",
   film4kApiWatch: "https://film4k.net/api/watch/",
   film4kApiSuggest: "https://film4k.net/api/search/suggest?q=",
+  // Film4K cố ý chặn web khác phát luồng video của họ (trả về clip thông báo thay cho phim).
+  // Khi true: không dùng Film4K làm nguồn phát, không gắn nhãn 4K; vẫn lấy phụ đề song ngữ và mô tả phim.
+  film4kVideoBlocked: true,
   allOriginsGet: "https://api.allorigins.win/get?url=",
   corsProxies: [
     "https://api.allorigins.win/raw?url=",
@@ -4039,7 +4042,7 @@ class PhimmoiService {
       const item = catalog[i];
       if (!item || !item.slug) continue;
       const rawQ = String(item.quality || item.maxRes || "").toUpperCase();
-      const is4k = Boolean(
+      const is4k = !PHIMMOI_CONFIG.film4kVideoBlocked && Boolean(
         item.hasReal4k === true ||
         rawQ === "4K" ||
         rawQ.includes("2160") ||
@@ -4431,7 +4434,16 @@ class PhimmoiService {
       const isSwappedTitle =
         isSingle1 && isSingle2 && yA > 1900 && yA === yB &&
         ((o1 && o1.length >= 8 && o1 === vi2) || (o2 && o2.length >= 8 && o2 === vi1));
-      if (stripped1 !== stripped2 && !isGodzillaM1 && !isSwappedTitle) {
+      // Hai nguồn dịch tựa Việt khác nhau cho cùng một phim ("Trò Chơi Sinh Tử" ↔ "Đấu Trường Sinh Tử"):
+      // gộp khi tên gốc giống hệt nhau (so nguyên văn, không lược số phần), đủ dài để không trùng ngẫu nhiên,
+      // cả hai là phim lẻ và trùng đúng năm.
+      const oFull1 = this.normalizeSearchText(stripYear(existing.originTitle));
+      const oFull2 = this.normalizeSearchText(stripYear(candidate.originTitle));
+      const isSameOriginTitle =
+        isSingle1 && isSingle2 && yA > 1900 && (yA === yB || (oFull1.length >= 20 && Math.abs(yA - yB) === 1)) &&
+        oFull1.length >= 10 && oFull1.includes(" ") && oFull1 === oFull2 &&
+        oFull1 !== this.normalizeSearchText(existing.title) && oFull2 !== this.normalizeSearchText(candidate.title);
+      if (stripped1 !== stripped2 && !isGodzillaM1 && !isSwappedTitle && !isSameOriginTitle) {
         return false;
       }
     }
@@ -4910,6 +4922,8 @@ class PhimmoiService {
    * Hỗ trợ định dạng 4K Ultra HD thực tế (2160p), phụ đề Vietsub/Song ngữ và ảnh TMDb sắc nét
    */
   normalizeFilm4kItem(fItem) {
+    // Phim chỉ có trên Film4K không phát được ở web này nên không đưa vào danh sách
+    if (PHIMMOI_CONFIG.film4kVideoBlocked) return null;
     if (!fItem || !fItem.slug) return null;
     const titleVi = (fItem.title && (fItem.title.vi || fItem.title.en)) || fItem.name || "";
     const titleEn = (fItem.title && (fItem.title.en || fItem.title.vi)) || fItem.origin_name || titleVi;
@@ -5010,7 +5024,7 @@ class PhimmoiService {
     const [phimApiV3Page1, nguoncLatestPage1, film4kHome] = await Promise.all([
       this.smartFetchJson(`${PHIMMOI_CONFIG.phimApiLatest}?page=1`, 2800, true).catch(() => null),
       this.smartFetchJson(`${PHIMMOI_CONFIG.nguoncApiLatest}?page=1`, 2800, true).catch(() => null),
-      this.smartFetchJson(`${PHIMMOI_CONFIG.film4kApiHome}`, 3200, true).catch(() => null)
+      (PHIMMOI_CONFIG.film4kVideoBlocked ? Promise.resolve(null) : this.smartFetchJson(`${PHIMMOI_CONFIG.film4kApiHome}`, 3200, true).catch(() => null))
     ]);
     const wpPage1 = null;
 
@@ -5036,6 +5050,12 @@ class PhimmoiService {
       const epStr = String(candidate.episodeCurrent || "").toLowerCase();
       if (epStr.includes("trailer") || epStr.includes("sắp chiếu")) return;
 
+      // Phim từ Film4K đã có sẵn trong kho (khớp theo film4kSlug): dùng mục trong kho, không tạo thẻ thứ hai
+      const f4kOwner = candidate.film4kSlug ? this.findFilm4kOwner(candidate.film4kSlug) : null;
+      if (f4kOwner && f4kOwner !== candidate) {
+        registerTrendingMovie(f4kOwner, rankIdx, updatedAtMs);
+        return;
+      }
       const keys = this.getCanonicalMovieKeys(candidate);
       let existing =
         this.slugMap.get(candidate.slug) ||
@@ -5396,49 +5416,195 @@ class PhimmoiService {
   }
 
   /**
+   * Phân tích từ khóa một lần cho cả lượt quét: bỏ dấu, tách từ, nhận ra năm ("dune 2021") và "4k"
+   */
+  buildSearchQuery(query) {
+    const raw = String(query || "").trim().toLowerCase();
+    const fullNorm = this.normalizeSearchText(raw);
+    const allTokens = fullNorm ? fullNorm.split(" ") : [];
+    const yearToken = allTokens.find((tk) => /^(19|20)\d\d$/.test(tk)) || "";
+    // Năm đi kèm tên phim chỉ dùng để ưu tiên, không bắt buộc phải có trong tên
+    const tokens = yearToken && allTokens.length > 1 ? allTokens.filter((tk) => tk !== yearToken) : allTokens;
+    const norm = tokens.join(" ");
+    return {
+      raw,
+      norm,
+      tokens,
+      compact: norm.replace(/ /g, ""),
+      year: yearToken ? Number(yearToken) : 0,
+      yearOnly: Boolean(yearToken) && allTokens.length === 1,
+      wants4k: /^(4k|uhd|2160p?)$/.test(fullNorm),
+      hasAccent: /[^\x00-\x7f]/.test(raw)
+    };
+  }
+
+  /** Mục phim trong kho đã gắn với một slug Film4K (phim bộ nhiều phần: lấy phần đứng trước trong kho) */
+  findFilm4kOwner(f4kSlug) {
+    if (!f4kSlug) return null;
+    if (!this._film4kOwnerMap || this._film4kOwnerCount !== this.movies.length) {
+      const map = new Map();
+      for (let i = 0; i < this.movies.length; i++) {
+        const m = this.movies[i];
+        if (m && m.film4kSlug && m.slug !== m.film4kSlug && !map.has(m.film4kSlug)) map.set(m.film4kSlug, m);
+      }
+      for (let i = 0; i < this.movies.length; i++) {
+        const m = this.movies[i];
+        if (m && m.film4kSlug && !map.has(m.film4kSlug)) map.set(m.film4kSlug, m);
+      }
+      this._film4kOwnerMap = map;
+      this._film4kOwnerCount = this.movies.length;
+    }
+    return this._film4kOwnerMap.get(f4kSlug) || null;
+  }
+
+  /** Chỉ mục tìm kiếm của một phim, tính một lần và tính lại khi tên phim đổi */
+  getSearchIndex(m) {
+    const ix = m._searchIx;
+    if (ix && ix.srcT === m.title && ix.srcO === m.originTitle) return ix;
+    const t = this.normalizeSearchText(m.title);
+    const o = this.normalizeSearchText(m.originTitle);
+    const fields = [];
+    if (Array.isArray(m.genres)) m.genres.forEach((g) => fields.push(this.normalizeSearchText(g)));
+    if (m.country) fields.push(this.normalizeSearchText(m.country));
+    const people = [];
+    if (Array.isArray(m.cast)) m.cast.forEach((c) => people.push(this.normalizeSearchText(c)));
+    if (m.director) people.push(this.normalizeSearchText(m.director));
+    const next = {
+      srcT: m.title,
+      srcO: m.originTitle,
+      t,
+      o,
+      words: Array.from(new Set(`${t} ${o}`.split(" ").filter(Boolean))),
+      compact: `${t.replace(/ /g, "")}|${o.replace(/ /g, "")}`,
+      fields,
+      meta: ` ${fields.concat(people).filter(Boolean).join(" | ")}`,
+      lower: `${(m.title || "").toLowerCase()} | ${(m.originTitle || "").toLowerCase()}`
+    };
+    m._searchIx = next;
+    m._titleNorm = t;
+    m._originNorm = o;
+    return next;
+  }
+
+  /** Khoảng cách sửa chữ (có tính hoán vị 2 chữ liền nhau), dừng sớm khi vượt quá max */
+  searchEditDistance(a, b, max) {
+    const la = a.length;
+    const lb = b.length;
+    if (Math.abs(la - lb) > max) return max + 1;
+    let prev2 = null;
+    let prev = new Array(lb + 1);
+    for (let j = 0; j <= lb; j++) prev[j] = j;
+    for (let i = 1; i <= la; i++) {
+      const cur = new Array(lb + 1);
+      cur[0] = i;
+      let rowMin = i;
+      for (let j = 1; j <= lb; j++) {
+        const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+        let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (prev2 && i > 1 && j > 1 && a.charCodeAt(i - 1) === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) {
+          v = Math.min(v, prev2[j - 2] + 1);
+        }
+        cur[j] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > max) return max + 1;
+      prev2 = prev;
+      prev = cur;
+    }
+    return prev[lb];
+  }
+
+  /**
+   * Chấm điểm độ khớp của một phim với từ khóa (0 = không khớp).
+   * Khớp theo đầu từ để "han quoc" không dính "tHANH QUOC", chịu được gõ sai 1-2 chữ và gõ dính liền ("spiderman").
+   */
+  scoreSearchMatch(m, q) {
+    if (!m || !q) return 0;
+    if (q.yearOnly) {
+      if (Number(m.year) === q.year) return 60;
+      const ixY = this.getSearchIndex(m);
+      return ` ${ixY.t} ${ixY.o} `.includes(` ${q.year} `) ? 120 : 0;
+    }
+    if (q.wants4k) return m.quality === "4K" || m.has4k === true ? 60 : 0;
+    const n = q.norm;
+    if (!n) return 0;
+    const ix = this.getSearchIndex(m);
+    const NUMBER_WORDS = { 2: ["2", "ii", "two", "hai"], 3: ["3", "iii", "three", "ba"], 4: ["4", "iv", "four", "bon"], 5: ["5", "v", "five"] };
+    let score = 0;
+
+    if (ix.t === n || ix.o === n) score = 250;
+    else if (ix.t.startsWith(n)) score = ix.t.charAt(n.length) === " " ? 186 : 180;
+    else if (ix.o.startsWith(n)) score = ix.o.charAt(n.length) === " " ? 156 : 150;
+    else if (` ${ix.t}`.includes(` ${n}`)) score = 120;
+    else if (` ${ix.o}`.includes(` ${n}`)) score = 100;
+    else if (
+      q.tokens.length > 1 &&
+      q.tokens.every((tk, ti) => {
+        if (/^\d+$/.test(tk)) {
+          const alts = NUMBER_WORDS[tk] || [tk];
+          return ix.words.some((w) => alts.includes(w));
+        }
+        // Chỉ từ cuối (đang gõ dở) được khớp theo đầu từ; các từ trước phải trọn từ
+        return ti === q.tokens.length - 1 ? ix.words.some((w) => w.startsWith(tk)) : ix.words.includes(tk);
+      })
+    ) score = 85;
+    else if (q.compact.length >= 5 && ix.compact.includes(q.compact)) score = 75;
+    else if (ix.fields.includes(n)) score = 60;
+    else if (ix.meta.includes(` ${n}`)) score = 30;
+    else if (q.compact.length >= 4) {
+      // Gõ sai chính tả: mỗi từ của từ khóa phải gần giống một từ trong tên phim
+      let totalDist = 0;
+      let fuzzyOk = true;
+      for (let i = 0; i < q.tokens.length && fuzzyOk; i++) {
+        const tk = q.tokens[i];
+        if (ix.words.some((w) => w.startsWith(tk))) continue;
+        // Từ ngắn dưới 5 chữ sai 1 chữ là thành từ khác hẳn ("dune" ≠ "dung") nên không đoán
+        if (tk.length < 5 || /^\d+$/.test(tk)) { fuzzyOk = false; break; }
+        const maxD = tk.length >= 9 ? 2 : 1;
+        let best = maxD + 1;
+        for (let wi = 0; wi < ix.words.length && best > 1; wi++) {
+          const w = ix.words[wi];
+          if (w.charCodeAt(0) !== tk.charCodeAt(0)) continue;
+          const d = this.searchEditDistance(tk, w, maxD);
+          if (d < best) best = d;
+        }
+        if (best > maxD) fuzzyOk = false;
+        else totalDist += best;
+      }
+      if (fuzzyOk && totalDist > 0) score = 50 - totalDist * 6;
+      else if (n.length >= 4 && (ix.t.includes(n) || ix.o.includes(n))) score = 26;
+    }
+
+    if (score <= 0) return 0;
+    // Người dùng gõ có dấu: ưu tiên phim có đúng dấu đó ("mưa đỏ" đứng trên "mùa đông")
+    if (q.hasAccent && ix.lower.includes(q.raw)) score += 10;
+    // Có kèm năm ("avatar 2022"): phim đúng năm đứng trên phim trùng tên nhưng khác năm
+    if (q.year) score += Number(m.year) === q.year ? 25 : -60;
+    return Math.max(score, 1);
+  }
+
+  /** Xếp hạng một danh sách phim theo từ khóa: điểm khớp trước, phim mới hơn trước khi bằng điểm */
+  rankSearch(query, list, minScore = 0) {
+    const q = typeof query === "string" ? this.buildSearchQuery(query) : query;
+    const src = list || this.movies;
+    const scored = [];
+    for (let i = 0; i < src.length; i++) {
+      const m = src[i];
+      if (!m) continue;
+      const score = Math.max(this.scoreSearchMatch(m, q), minScore);
+      if (score > 0) scored.push({ movie: m, score });
+    }
+    scored.sort((a, b) => b.score - a.score || (b.movie.year || 0) - (a.movie.year || 0));
+    return scored;
+  }
+
+  /**
    * Tìm kiếm tức thì trong kho dữ liệu cục bộ đã nạp (0ms phản hồi ngay cho UI)
    */
   searchLocalOnly(query) {
     const q = (query || "").trim().toLowerCase();
     if (!q) return this.movies;
-    const qNorm = this.normalizeSearchText ? this.normalizeSearchText(q) : q;
-    const qTokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
-
-    const localMatches = this.movies.filter((m) => {
-      if (!m) return false;
-      const t = (m.title || "").toLowerCase();
-      const o = (m.originTitle || "").toLowerCase();
-      const tNorm = m._titleNorm || (m._titleNorm = this.normalizeSearchText(m.title));
-      const oNorm = m._originNorm || (m._originNorm = this.normalizeSearchText(m.originTitle));
-      const combinedNorm = `${tNorm} ${oNorm}`;
-      return (
-        t.includes(q) ||
-        o.includes(q) ||
-        (qNorm && (tNorm.includes(qNorm) || oNorm.includes(qNorm))) ||
-        (qTokens.length > 1 && qTokens.every((tk) => combinedNorm.includes(tk))) ||
-        (Array.isArray(m.genres) && m.genres.some((g) => (g || "").toLowerCase().includes(q))) ||
-        (m.country && String(m.country).toLowerCase().includes(q)) ||
-        (Array.isArray(m.cast) && m.cast.some((c) => (c || "").toLowerCase().includes(q))) ||
-        (m.director && String(m.director).toLowerCase().includes(q))
-      );
-    });
-
-    const scored = localMatches.map((m) => {
-      const t = (m.title || "").toLowerCase();
-      const o = (m.originTitle || "").toLowerCase();
-      const tNorm = m._titleNorm || (m._titleNorm = this.normalizeSearchText(m.title));
-      const oNorm = m._originNorm || (m._originNorm = this.normalizeSearchText(m.originTitle));
-      let score = 0;
-      if (t === q || o === q || (qNorm && (tNorm === qNorm || oNorm === qNorm))) score = 250;
-      else if (t.startsWith(q) || (qNorm && tNorm.startsWith(qNorm))) score = 180;
-      else if (o.startsWith(q) || (qNorm && oNorm.startsWith(qNorm))) score = 150;
-      else if (t.includes(q) || (qNorm && tNorm.includes(qNorm))) score = 110;
-      else if (o.includes(q) || (qNorm && oNorm.includes(qNorm))) score = 90;
-      else if (qTokens.length > 1 && qTokens.every((tk) => `${tNorm} ${oNorm}`.includes(tk))) score = 80;
-      else score = 30;
-      return { movie: m, score };
-    });
-    scored.sort((a, b) => b.score - a.score || (b.movie.year || 0) - (a.movie.year || 0));
+    const scored = this.rankSearch(q);
 
     const dedupedResults = [];
     const seenSearchSlugs = new Set();
@@ -5483,35 +5649,17 @@ class PhimmoiService {
         return cached.results;
       }
     }
-    const qNorm = this.normalizeSearchText(q);
-    const qTokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
+    const searchQ = this.buildSearchQuery(q);
 
-    // 1. Tìm tức thì trong kho dữ liệu đã nạp (hỗ trợ cả có dấu, không dấu, và bỏ qua dấu hai chấm / gạch ngang)
-    const localMatches = this.movies.filter((m) => {
-      if (!m) return false;
-      const t = (m.title || "").toLowerCase();
-      const o = (m.originTitle || "").toLowerCase();
-      const tNorm = m._titleNorm || (m._titleNorm = this.normalizeSearchText(m.title));
-      const oNorm = m._originNorm || (m._originNorm = this.normalizeSearchText(m.originTitle));
-      const combinedNorm = `${tNorm} ${oNorm}`;
-      return (
-        t.includes(q) ||
-        o.includes(q) ||
-        (qNorm && (tNorm.includes(qNorm) || oNorm.includes(qNorm))) ||
-        (qTokens.length > 1 && qTokens.every((tk) => combinedNorm.includes(tk))) ||
-        (Array.isArray(m.genres) && m.genres.some((g) => (g || "").toLowerCase().includes(q))) ||
-        (m.country && String(m.country).toLowerCase().includes(q)) ||
-        (Array.isArray(m.cast) && m.cast.some((c) => (c || "").toLowerCase().includes(q))) ||
-        (m.director && String(m.director).toLowerCase().includes(q))
-      );
-    });
+    // 1. Tìm tức thì trong kho dữ liệu đã nạp (không dấu, khớp theo đầu từ, chịu gõ sai)
+    const localMatches = this.rankSearch(searchQ).map((it) => it.movie);
 
     // 2. Gọi song song API Vietsub, Film4K & Netflix trực tuyến (Ưu tiên PhimAPI + Film4K phản hồi siêu tốc ~200ms)
     const encodedQ = encodeURIComponent(query.trim());
     const [phimApiRes, nguoncRes, film4kSugRes] = await Promise.all([
       this.smartFetchJson(`${PHIMMOI_CONFIG.phimApiSearch}?keyword=${encodedQ}&limit=12`, 2500).catch(() => null),
       this.smartFetchJson(`${PHIMMOI_CONFIG.nguoncApiSearch}?keyword=${encodedQ}`, 2000).catch(() => null),
-      this.smartFetchJson(`${PHIMMOI_CONFIG.film4kApiSuggest}${encodedQ}`, 2200).catch(() => null)
+      (PHIMMOI_CONFIG.film4kVideoBlocked ? Promise.resolve(null) : this.smartFetchJson(`${PHIMMOI_CONFIG.film4kApiSuggest}${encodedQ}`, 2200).catch(() => null))
     ]);
     const remotePosts = [];
 
@@ -5698,6 +5846,11 @@ class PhimmoiService {
       film4kSugRes.list.forEach((fItem) => {
         const normalizedF4k = this.normalizeFilm4kItem(fItem);
         if (!normalizedF4k) return;
+        const f4kCatalogOwner = this.findFilm4kOwner(normalizedF4k.slug);
+        if (f4kCatalogOwner) {
+          if (!localMatches.includes(f4kCatalogOwner)) localMatches.push(f4kCatalogOwner);
+          return;
+        }
         const keys = this.getCanonicalMovieKeys(normalizedF4k);
         let existingDup = this.slugMap.get(normalizedF4k.slug);
         if (!existingDup) {
@@ -5739,22 +5892,8 @@ class PhimmoiService {
     }
 
     // Sắp xếp kết quả trả về theo độ chuẩn xác từ khóa trước, năm phát hành sau
-    const scored = localMatches.map((m) => {
-      const t = (m.title || "").toLowerCase();
-      const o = (m.originTitle || "").toLowerCase();
-      const tNorm = m._titleNorm || (m._titleNorm = this.normalizeSearchText(m.title));
-      const oNorm = m._originNorm || (m._originNorm = this.normalizeSearchText(m.originTitle));
-      let score = 0;
-      if (t === q || o === q || (qNorm && (tNorm === qNorm || oNorm === qNorm))) score = 250;
-      else if (t.startsWith(q) || (qNorm && tNorm.startsWith(qNorm))) score = 180;
-      else if (o.startsWith(q) || (qNorm && oNorm.startsWith(qNorm))) score = 150;
-      else if (t.includes(q) || (qNorm && tNorm.includes(qNorm))) score = 110;
-      else if (o.includes(q) || (qNorm && oNorm.includes(qNorm))) score = 90;
-      else if (qTokens.length > 1 && qTokens.every((tk) => `${tNorm} ${oNorm}`.includes(tk))) score = 80;
-      else score = 30;
-      return { movie: m, score };
-    });
-    scored.sort((a, b) => b.score - a.score || (b.movie.year || 0) - (a.movie.year || 0));
+    // Phim do nguồn trực tuyến trả về mà tên không khớp vẫn được giữ, xếp cuối (điểm sàn 20)
+    const scored = this.rankSearch(searchQ, localMatches, 20);
     const dedupedResults = [];
     const seenSearchSlugs = new Set();
     const seenSearchKeys = new Set();
@@ -6202,13 +6341,25 @@ class PhimmoiService {
       const f4kEpLen = Array.isArray(film4kRes.episodes) ? film4kRes.episodes.length : 0;
       const isF4kTypeOk = !isExpectingSingle || f4kEpLen <= 2;
 
-      if (isF4kYearOk && isF4kTypeOk) {
+      // Film4K gộp mọi mùa của phim bộ vào một danh sách tập: chỉ lấy đúng mùa của mục phim này,
+      // nếu không "Phần 1" sẽ bị nhồi cả tập của phần 2, 3
+      const f4kAllEps = Array.isArray(film4kRes.episodes) ? film4kRes.episodes : [];
+      const f4kHasSeasons = f4kAllEps.some((e) => Number(e && e.season) > 0);
+      const seasonMatch = /(?:ph[aầ]n|season|m[uù]a)\s*0?(\d{1,2})\b/i.exec(`${movie.title || ""} ${movie.originTitle || ""}`);
+      const wantedSeason = seasonMatch ? Number(seasonMatch[1]) : 1;
+      const f4kSeasonEps = f4kHasSeasons ? f4kAllEps.filter((e) => Number(e.season) === wantedSeason) : f4kAllEps;
+      const isF4kSeasonOk = f4kAllEps.length === 0 || f4kSeasonEps.length > 0;
+
+      // Phần 2 trở đi ra mắt sau năm của cả bộ trên Film4K, nên khi đã khớp đúng mùa thì không xét năm nữa
+      const isLaterSeasonMatch = f4kHasSeasons && wantedSeason > 1 && f4kSeasonEps.length > 0 && Boolean(movie.film4kSlug);
+
+      if ((isF4kYearOk || isLaterSeasonMatch) && isF4kTypeOk && isF4kSeasonOk) {
         movie.film4kSlug = f4kMov.slug || movie.film4kSlug;
         if (f4kMov.overview?.en && !movie.overviewEn) movie.overviewEn = f4kMov.overview.en;
         if (f4kMov.overview?.vi && !movie.overviewVi) movie.overviewVi = f4kMov.overview.vi;
 
         const f4kMaxRes = String(f4kMov.maxRes || "").toUpperCase();
-        const isF4k4k = Boolean(
+        const isF4k4k = !PHIMMOI_CONFIG.film4kVideoBlocked && Boolean(
           f4kMaxRes === "4K" ||
           f4kMaxRes.includes("2160") ||
           Number(f4kMov.maxHeight) >= 2160
@@ -6229,7 +6380,7 @@ class PhimmoiService {
           return u.startsWith("http") ? u : `${PHIMMOI_CONFIG.film4kBase}${u.startsWith("/") ? "" : "/"}${u}`;
         };
 
-        const f4kEps = Array.isArray(film4kRes.episodes) ? film4kRes.episodes : [];
+        const f4kEps = f4kSeasonEps;
         if (f4kEps.length > 0) {
           movie.film4kEpisodes = f4kEps
             .map((epItem, idx) => {
@@ -6263,6 +6414,12 @@ class PhimmoiService {
               }
             ];
           }
+        }
+
+        // Chỉ giữ danh sách tập Film4K để lấy phụ đề song ngữ, không đưa vào danh sách nguồn phát
+        if (PHIMMOI_CONFIG.film4kVideoBlocked) {
+          movie.film4kSubEpisodes = movie.film4kEpisodes || [];
+          movie.film4kEpisodes = [];
         }
 
         if (Array.isArray(movie.film4kEpisodes) && movie.film4kEpisodes.length > 0) {
@@ -6317,6 +6474,10 @@ class PhimmoiService {
                 is4k: true
               };
             });
+            // Nguồn 4K có ít tập hơn nguồn chính thì giữ lại các tập còn lại, không cắt cụt danh sách tập
+            if (oldEps.length > movie.episodes.length) {
+              movie.episodes = movie.episodes.concat(oldEps.slice(movie.episodes.length));
+            }
           } else {
             // Không có 4K ("nếu không có thì thôi"): Giữ nguyên nguồn FHD 1080p cao nhất, thêm Film4K vào altSources
             movie.film4kEpisodes.forEach((fEp, idx) => {
