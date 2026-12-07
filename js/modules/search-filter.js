@@ -114,7 +114,7 @@
               .map(
                 (m, idx) => `
             <div class="search-suggestion-item" style="--item-stagger: ${idx};" onclick="app.selectSearchResult('${m.slug}')">
-              <img src="${m.poster}" alt="${esc(m.title)}" loading="lazy" decoding="async" />
+              <img src="${esc(m.poster || m.backdrop || "")}" alt="${esc(m.title)}" decoding="async" data-alt-src="${esc(m.backdrop && m.backdrop !== m.poster ? m.backdrop : "")}" onload="app.cacheSearchThumb(this)" onerror="app.handleSearchThumbError(this)" />
               <div class="search-suggestion-info">
                 <div class="search-suggestion-title">${esc(m.title)}</div>
                 <div class="search-suggestion-meta">
@@ -142,7 +142,58 @@
             </div>`
       }
     `;
+    // Ảnh bìa gốc rất lớn (rộng tới 2000px) nên mỗi lần vẽ lại ô gợi ý ảnh bị trống trong lúc giải mã: dùng bản thu nhỏ đã lưu
+    if (this._searchThumbs && this._searchThumbs.size) {
+      dropdown.querySelectorAll(".search-suggestion-item img").forEach((img) => {
+        const thumb = this._searchThumbs.get(img.getAttribute("src"));
+        if (thumb) img.replaceWith(thumb);
+      });
+    }
     dropdown.classList.add("open");
+  },
+
+  /** Lưu bản thu nhỏ 96x136 của ảnh bìa vừa tải để các lần vẽ lại ô gợi ý hiện ngay, không phải giải mã lại ảnh gốc */
+  cacheSearchThumb(img) {
+    const src = img.getAttribute("src");
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!src || src.startsWith("data:") || w < 2 || h < 2 || typeof createImageBitmap !== "function") return;
+    if (!this._searchThumbs) this._searchThumbs = new Map();
+    if (this._searchThumbs.has(src)) return;
+    const TW = 96;
+    const TH = 136;
+    // Cắt giữa ảnh theo đúng tỉ lệ khung (giống object-fit: cover)
+    const scale = Math.max(TW / w, TH / h);
+    const sw = Math.min(w, Math.round(TW / scale));
+    const sh = Math.min(h, Math.round(TH / scale));
+    createImageBitmap(img, Math.floor((w - sw) / 2), Math.floor((h - sh) / 2), sw, sh, { resizeWidth: TW, resizeHeight: TH, resizeQuality: "medium" })
+      .then((bmp) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = TW;
+        canvas.height = TH;
+        canvas.getContext("2d").drawImage(bmp, 0, 0);
+        if (bmp.close) bmp.close();
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", img.alt || "");
+        if (this._searchThumbs.size >= 300) this._searchThumbs.delete(this._searchThumbs.keys().next().value);
+        this._searchThumbs.set(src, canvas);
+        if (img.isConnected) img.replaceWith(canvas);
+      })
+      .catch(() => {});
+  },
+
+  /** Ảnh gợi ý tải lỗi: thử ảnh nền của phim, không được nữa thì để ô giữ chỗ */
+  handleSearchThumbError(img) {
+    const alt = img.dataset.altSrc;
+    img.onerror = null;
+    if (alt) {
+      img.dataset.altSrc = "";
+      img.onerror = () => app.handleSearchThumbError(img);
+      img.src = alt;
+    } else {
+      // Ảnh trong suốt 1x1 để trình duyệt không vẽ biểu tượng ảnh vỡ lên ô giữ chỗ
+      img.src = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+    }
   },
 
   selectSearchResult(slug) {

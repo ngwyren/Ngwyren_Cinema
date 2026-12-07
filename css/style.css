@@ -693,15 +693,19 @@ body::-webkit-scrollbar {
 
 .search-suggestion-item:hover {
   background: rgba(255, 255, 255, 0.12);
-  transform: translateX(4px);
 }
 
-.search-suggestion-item img {
+.search-suggestion-item img,
+.search-suggestion-item canvas {
   width: 48px;
   height: 68px;
   object-fit: cover;
   border-radius: 8px;
   flex-shrink: 0;
+  /* Nền giữ chỗ khi ảnh chưa tải xong hoặc tải lỗi, để hàng không bị trống */
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  color: transparent;
+  font-size: 0;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
@@ -9860,7 +9864,7 @@ html[data-ps5-motion="false"] .vision-card-seemore {
 
 @media (hover: hover) {
   .search-suggestion-item:hover {
-    transform: translate3d(6px, 0, 0) scale(1.015) !important;
+    transform: none !important;
     background: rgba(255, 255, 255, 0.14) !important;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4), inset 0 1px 0.5px rgba(255, 255, 255, 0.2) !important;
   }
