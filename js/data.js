@@ -5416,7 +5416,8 @@ class PhimmoiService {
   }
 
   /**
-   * Phân tích từ khóa một lần cho cả lượt quét: bỏ dấu, tách từ, nhận ra năm ("dune 2021") và "4k"
+   * Phân tích từ khóa một lần cho cả lượt quét: bỏ dấu, tách từ, nhận ra năm ("dune 2021"), "4k",
+   * từ đệm ("fast and furious"), tên viết tắt ("lotr") và bộ lọc thể loại/quốc gia ("phim han quoc hai huoc")
    */
   buildSearchQuery(query) {
     const raw = String(query || "").trim().toLowerCase();
@@ -5425,17 +5426,96 @@ class PhimmoiService {
     const yearToken = allTokens.find((tk) => /^(19|20)\d\d$/.test(tk)) || "";
     // Năm đi kèm tên phim chỉ dùng để ưu tiên, không bắt buộc phải có trong tên
     const tokens = yearToken && allTokens.length > 1 ? allTokens.filter((tk) => tk !== yearToken) : allTokens;
-    const norm = tokens.join(" ");
-    return {
-      raw,
-      norm,
-      tokens,
-      compact: norm.replace(/ /g, ""),
-      year: yearToken ? Number(yearToken) : 0,
-      yearOnly: Boolean(yearToken) && allTokens.length === 1,
-      wants4k: /^(4k|uhd|2160p?)$/.test(fullNorm),
-      hasAccent: /[^\x00-\x7f]/.test(raw)
+    const variant = (list) => {
+      const norm = list.join(" ");
+      return { norm, tokens: list, compact: norm.replace(/ /g, ""), fold: norm.replace(/y/g, "i") };
     };
+    const q = variant(tokens);
+    q.raw = raw;
+    q.year = yearToken ? Number(yearToken) : 0;
+    q.wants4k = /^(4k|uhd|2160p?)$/.test(fullNorm);
+    q.hasAccent = /[^\x00-\x7f]/.test(raw);
+
+    // "phim", "vietsub" chỉ là từ đệm khi đi kèm thứ khác
+    const content = tokens.filter((tk) => tk !== "phim" && tk !== "vietsub" && tk !== yearToken);
+    q.yearOnly = Boolean(yearToken) && content.length === 0;
+    if (q.yearOnly || q.wants4k || !tokens.length) return q;
+
+    // Bộ lọc: cả từ khóa ghép được từ thể loại / quốc gia / loại phim
+    const facets = content.length ? this.parseSearchFacets(content) : null;
+    const hadFiller = content.length < tokens.length;
+    if (facets && (hadFiller || facets.length > 1 || content.length > 1)) q.facets = facets;
+
+    // Bỏ từ đệm để "fast and furious 9" khớp "Fast & Furious 9", "the batman" khớp "Batman"
+    if (!(q.facets && hadFiller)) {
+      const STOP = { the: 1, a: 1, an: 1, and: 1, of: 1, vs: 1, v: 1, va: 1, phim: 1, vietsub: 1 };
+      const kept = tokens.filter((tk) => !STOP[tk]);
+      if (kept.length && kept.length < tokens.length) q.alt = variant(kept);
+    }
+
+    // Tên viết tắt quen thuộc, có thể kèm số phần ("hp 3", "mi 7")
+    const ALIASES = {
+      lotr: "lord of the rings", hp: "harry potter", got: "game of thrones", aot: "attack on titan",
+      snk: "shingeki no kyojin", kny: "kimetsu no yaiba", jjk: "jujutsu kaisen", opm: "one punch man",
+      mha: "my hero academia", bnha: "boku no hero academia", hxh: "hunter x hunter", dbz: "dragon ball z",
+      tlou: "the last of us", twd: "the walking dead", potc: "pirates of the caribbean", gotg: "guardians of the galaxy"
+    };
+    const NUM_ALIASES = { mi: "mission impossible", ff: "fast furious", f: "fast furious" };
+    const rest = tokens.slice(1);
+    const isRestNumber = rest.length === 1 && /^\d{1,2}$/.test(rest[0]);
+    const expanded = (rest.length === 0 || isRestNumber) && (ALIASES[tokens[0]] || (isRestNumber && NUM_ALIASES[tokens[0]]));
+    if (expanded) q.alias = variant(expanded.split(" ").concat(rest));
+    return q;
+  }
+
+  /** Tách dãy từ thành các bộ lọc (thể loại, quốc gia, phim lẻ/bộ, thuyết minh); trả null nếu còn từ không hiểu */
+  parseSearchFacets(tokens) {
+    if (!this._facetVocab || this._facetVocabCount !== this.movies.length) {
+      const vocab = new Map();
+      const add = (key, kind, val) => {
+        if (!key) return;
+        const cur = vocab.get(key);
+        if (cur && cur.kind === kind) { if (!cur.vals.includes(val)) cur.vals.push(val); }
+        else if (!cur) vocab.set(key, { kind, vals: [val] });
+      };
+      for (let i = 0; i < this.movies.length; i++) {
+        const m = this.movies[i];
+        if (!m) continue;
+        if (Array.isArray(m.genres)) m.genres.forEach((g) => { const k = this.normalizeSearchText(g); add(k, "g", k); });
+        if (m.country) { const k = this.normalizeSearchText(m.country); add(k, "c", k); }
+      }
+      const alias = (key, kind, vals) => vals.forEach((v) => add(key, kind, v));
+      alias("hoat hinh", "g", ["hoat hinh", "anime"]);
+      alias("hai", "g", ["hai huoc"]);
+      alias("ma", "g", ["kinh di"]);
+      alias("kiem hiep", "g", ["co trang", "vo thuat"]);
+      alias("my", "c", ["au my", "my"]);
+      alias("au my", "c", ["au my", "my", "anh"]);
+      alias("han", "c", ["han quoc"]);
+      alias("nhat", "c", ["nhat ban"]);
+      alias("trung", "c", ["trung quoc"]);
+      alias("hoa ngu", "c", ["trung quoc", "hong kong", "dai loan"]);
+      alias("thai", "c", ["thai lan"]);
+      alias("viet", "c", ["viet nam"]);
+      vocab.set("le", { kind: "type", vals: ["single"] });
+      vocab.set("bo", { kind: "type", vals: ["series"] });
+      vocab.set("thuyet minh", { kind: "dub", vals: ["thuyet minh"] });
+      vocab.set("long tieng", { kind: "dub", vals: ["long tieng"] });
+      this._facetVocab = vocab;
+      this._facetVocabCount = this.movies.length;
+    }
+    const out = [];
+    let i = 0;
+    while (i < tokens.length) {
+      let hit = null;
+      for (let len = Math.min(3, tokens.length - i); len >= 1 && !hit; len--) {
+        const f = this._facetVocab.get(tokens.slice(i, i + len).join(" "));
+        if (f) { hit = f; i += len; }
+      }
+      if (!hit) return null;
+      out.push(hit);
+    }
+    return out.length ? out : null;
   }
 
   /** Mục phim trong kho đã gắn với một slug Film4K (phim bộ nhiều phần: lấy phần đứng trước trong kho) */
@@ -5463,9 +5543,11 @@ class PhimmoiService {
     if (ix && ix.srcT === m.title && ix.srcO === m.originTitle) return ix;
     const t = this.normalizeSearchText(m.title);
     const o = this.normalizeSearchText(m.originTitle);
-    const fields = [];
-    if (Array.isArray(m.genres)) m.genres.forEach((g) => fields.push(this.normalizeSearchText(g)));
-    if (m.country) fields.push(this.normalizeSearchText(m.country));
+    const genres = [];
+    if (Array.isArray(m.genres)) m.genres.forEach((g) => genres.push(this.normalizeSearchText(g)));
+    const country = m.country ? this.normalizeSearchText(m.country) : "";
+    const fields = country ? genres.concat(country) : genres;
+    const ORIGIN_EXTRA_WORDS = { f9: "fast furious 9", "furious 7": "fast 7", "2 fast 2 furious": "fast furious 2" };
     const people = [];
     if (Array.isArray(m.cast)) m.cast.forEach((c) => people.push(this.normalizeSearchText(c)));
     if (m.director) people.push(this.normalizeSearchText(m.director));
@@ -5474,9 +5556,18 @@ class PhimmoiService {
       srcO: m.originTitle,
       t,
       o,
-      words: Array.from(new Set(`${t} ${o}`.split(" ").filter(Boolean))),
-      compact: `${t.replace(/ /g, "")}|${o.replace(/ /g, "")}`,
+      // Tên gốc viết tắt ("F9") vẫn tìm được bằng tên đầy đủ của loạt phim
+      words: Array.from(new Set(`${t} ${o} ${ORIGIN_EXTRA_WORDS[o] || ""}`.split(" ").filter(Boolean))),
+      tc: t.replace(/ /g, ""),
+      oc: o.replace(/ /g, ""),
+      // Bản gộp i/y để "ki sinh trung" khớp "Ký Sinh Trùng"
+      fold: ` ${t} | ${o}`.replace(/y/g, "i"),
+      shortLen: Math.min(t.length || 999, o.length || 999),
+      genres,
+      country,
+      lang: this.normalizeSearchText(m.language),
       fields,
+      people,
       meta: ` ${fields.concat(people).filter(Boolean).join(" | ")}`,
       lower: `${(m.title || "").toLowerCase()} | ${(m.originTitle || "").toLowerCase()}`
     };
@@ -5515,9 +5606,97 @@ class PhimmoiService {
   }
 
   /**
-   * Chấm điểm độ khớp của một phim với từ khóa (0 = không khớp).
+   * Điểm khớp của tên phim với một cách viết của từ khóa (0 = không khớp).
    * Khớp theo đầu từ để "han quoc" không dính "tHANH QUOC", chịu được gõ sai 1-2 chữ và gõ dính liền ("spiderman").
    */
+  scoreSearchText(ix, v) {
+    const n = v.norm;
+    if (!n) return 0;
+    const NUMBER_WORDS = { 2: ["2", "ii", "two", "hai"], 3: ["3", "iii", "three", "ba"], 4: ["4", "iv", "four", "bon"], 5: ["5", "v", "five"] };
+    const tokens = v.tokens;
+    const last = tokens.length - 1;
+    // Từ đang gõ dở (từ cuối) khớp theo đầu từ; các từ trước phải trọn từ, từ dài cho phép thiếu đuôi ("guardian" ~ "guardians")
+    const hasToken = (tk, ti) => {
+      if (/^\d+$/.test(tk)) {
+        const alts = NUMBER_WORDS[tk] || [tk];
+        return ix.words.some((w) => alts.includes(w));
+      }
+      if (ti === last) return ix.words.some((w) => w.startsWith(tk));
+      return ix.words.includes(tk) || (tk.length >= 5 && ix.words.some((w) => w.length <= tk.length + 2 && w.startsWith(tk)));
+    };
+
+    if (ix.t === n || ix.o === n) return 250;
+    if (v.compact.length >= 4 && (ix.tc === v.compact || ix.oc === v.compact)) return 240;
+    if (ix.t.startsWith(n)) return ix.t.charAt(n.length) === " " ? 186 : 180;
+    if (ix.o.startsWith(n)) return ix.o.charAt(n.length) === " " ? 156 : 150;
+    // Gõ dính liền một từ: "walle" là "WALL·E" chứ không phải "Walled In"
+    if (last === 0 && n.length >= 5 && !ix.words.includes(n) && (this.isGluedPrefix(ix.t, n) || this.isGluedPrefix(ix.o, n))) return 140;
+    if (` ${ix.t}`.includes(` ${n}`)) return 120;
+    if (ix.fold.includes(` ${v.fold}`)) return ` ${ix.o}`.includes(` ${n}`) ? 100 : 110;
+    if (tokens.length > 1 && tokens.every(hasToken)) {
+      // Cùng khớp đủ từ thì tên ngắn hơn (sát từ khóa hơn) đứng trước
+      return 85 + Math.round(10 * Math.min(1, n.length / ix.shortLen));
+    }
+    if (v.compact.length >= 5 && (ix.tc.includes(v.compact) || ix.oc.includes(v.compact))) return 75;
+    if (ix.fields.includes(n)) return 60;
+    // Gõ đúng trọn tên diễn viên / đạo diễn: phim của người đó đứng trên các tên phim chỉ khớp lỏng
+    if (ix.people.includes(n)) return 125;
+    if (ix.meta.includes(` ${n}`)) return 52;
+    if (v.compact.length < 4) return 0;
+
+    // Gõ sai chính tả: mỗi từ của từ khóa phải gần giống một từ trong tên phim
+    let anchors = 0;
+    for (let i = 0; i < tokens.length; i++) if (tokens[i].length >= 4 && ix.words.includes(tokens[i])) anchors++;
+    let totalDist = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const tk = tokens[i];
+      if (hasToken(tk, i)) continue;
+      if (/^\d+$/.test(tk)) { totalDist = -1; break; }
+      // Từ ngắn sai 1 chữ là thành từ khác hẳn ("dune" ≠ "dung"): chỉ đoán từ 4 chữ khi đã có từ khác khớp trọn
+      if (tk.length < 4 || (tk.length === 4 && !anchors)) { totalDist = -1; break; }
+      const maxD = tk.length >= 9 ? 2 : 1;
+      let best = maxD + 1;
+      for (let wi = 0; wi < ix.words.length && best > 1; wi++) {
+        const w = ix.words[wi];
+        if (w.charCodeAt(0) !== tk.charCodeAt(0)) continue;
+        const d = this.searchEditDistance(tk, w, maxD);
+        if (d < best) best = d;
+      }
+      if (best > maxD) { totalDist = -1; break; }
+      totalDist += best;
+    }
+    if (totalDist > 0) return 50 - totalDist * 6;
+    if (ix.t.includes(n) || ix.o.includes(n)) return 26;
+    return 0;
+  }
+
+  /** Từ khóa gõ dính liền có trùng trọn mấy từ đầu của tên không ("walle" ~ "wall e", nhưng "conan" không phải "co nang") */
+  isGluedPrefix(text, glued) {
+    let j = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text.charCodeAt(i);
+      if (ch === 32) { if (j === glued.length) return true; continue; }
+      if (j === glued.length || ch !== glued.charCodeAt(j)) return false;
+      j++;
+    }
+    return j === glued.length;
+  }
+
+  /** Phim có thỏa mọi bộ lọc của từ khóa không (thể loại, quốc gia, lẻ/bộ, thuyết minh) */
+  matchSearchFacets(m, ix, facets) {
+    for (let i = 0; i < facets.length; i++) {
+      const f = facets[i];
+      let ok = false;
+      if (f.kind === "g") ok = f.vals.some((v) => ix.genres.includes(v));
+      else if (f.kind === "c") ok = f.vals.includes(ix.country);
+      else if (f.kind === "type") ok = f.vals.includes(m.type);
+      else if (f.kind === "dub") ok = f.vals.some((v) => ix.lang.includes(v)) || (Array.isArray(m.dubEpisodes) && m.dubEpisodes.length > 0 && f.vals[0] === "thuyet minh");
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  /** Chấm điểm độ khớp của một phim với từ khóa đã phân tích (0 = không khớp) */
   scoreSearchMatch(m, q) {
     if (!m || !q) return 0;
     if (q.yearOnly) {
@@ -5526,54 +5705,15 @@ class PhimmoiService {
       return ` ${ixY.t} ${ixY.o} `.includes(` ${q.year} `) ? 120 : 0;
     }
     if (q.wants4k) return m.quality === "4K" || m.has4k === true ? 60 : 0;
-    const n = q.norm;
-    if (!n) return 0;
+    if (!q.norm) return 0;
     const ix = this.getSearchIndex(m);
-    const NUMBER_WORDS = { 2: ["2", "ii", "two", "hai"], 3: ["3", "iii", "three", "ba"], 4: ["4", "iv", "four", "bon"], 5: ["5", "v", "five"] };
-    let score = 0;
-
-    if (ix.t === n || ix.o === n) score = 250;
-    else if (ix.t.startsWith(n)) score = ix.t.charAt(n.length) === " " ? 186 : 180;
-    else if (ix.o.startsWith(n)) score = ix.o.charAt(n.length) === " " ? 156 : 150;
-    else if (` ${ix.t}`.includes(` ${n}`)) score = 120;
-    else if (` ${ix.o}`.includes(` ${n}`)) score = 100;
-    else if (
-      q.tokens.length > 1 &&
-      q.tokens.every((tk, ti) => {
-        if (/^\d+$/.test(tk)) {
-          const alts = NUMBER_WORDS[tk] || [tk];
-          return ix.words.some((w) => alts.includes(w));
-        }
-        // Chỉ từ cuối (đang gõ dở) được khớp theo đầu từ; các từ trước phải trọn từ
-        return ti === q.tokens.length - 1 ? ix.words.some((w) => w.startsWith(tk)) : ix.words.includes(tk);
-      })
-    ) score = 85;
-    else if (q.compact.length >= 5 && ix.compact.includes(q.compact)) score = 75;
-    else if (ix.fields.includes(n)) score = 60;
-    else if (ix.meta.includes(` ${n}`)) score = 30;
-    else if (q.compact.length >= 4) {
-      // Gõ sai chính tả: mỗi từ của từ khóa phải gần giống một từ trong tên phim
-      let totalDist = 0;
-      let fuzzyOk = true;
-      for (let i = 0; i < q.tokens.length && fuzzyOk; i++) {
-        const tk = q.tokens[i];
-        if (ix.words.some((w) => w.startsWith(tk))) continue;
-        // Từ ngắn dưới 5 chữ sai 1 chữ là thành từ khác hẳn ("dune" ≠ "dung") nên không đoán
-        if (tk.length < 5 || /^\d+$/.test(tk)) { fuzzyOk = false; break; }
-        const maxD = tk.length >= 9 ? 2 : 1;
-        let best = maxD + 1;
-        for (let wi = 0; wi < ix.words.length && best > 1; wi++) {
-          const w = ix.words[wi];
-          if (w.charCodeAt(0) !== tk.charCodeAt(0)) continue;
-          const d = this.searchEditDistance(tk, w, maxD);
-          if (d < best) best = d;
-        }
-        if (best > maxD) fuzzyOk = false;
-        else totalDist += best;
-      }
-      if (fuzzyOk && totalDist > 0) score = 50 - totalDist * 6;
-      else if (n.length >= 4 && (ix.t.includes(n) || ix.o.includes(n))) score = 26;
+    let score = this.scoreSearchText(ix, q);
+    if (q.alt && score < 240) score = Math.max(score, this.scoreSearchText(ix, q.alt) - 4);
+    if (q.alias && score < 240) {
+      const aliasScore = this.scoreSearchText(ix, q.alias);
+      if (aliasScore > 0) score = Math.max(score, aliasScore + 10);
     }
+    if (q.facets && score < 62 && this.matchSearchFacets(m, ix, q.facets)) score = 62;
 
     if (score <= 0) return 0;
     // Người dùng gõ có dấu: ưu tiên phim có đúng dấu đó ("mưa đỏ" đứng trên "mùa đông")
@@ -5595,6 +5735,8 @@ class PhimmoiService {
       if (score > 0) scored.push({ movie: m, score });
     }
     scored.sort((a, b) => b.score - a.score || (b.movie.year || 0) - (a.movie.year || 0));
+    // Đã có phim khớp chắc chắn thì bỏ các kết quả đoán theo lỗi chính tả cho đỡ nhiễu
+    if (!minScore && scored.length && scored[0].score >= 180) return scored.filter((it) => it.score >= 50);
     return scored;
   }
 
