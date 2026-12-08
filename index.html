@@ -342,6 +342,9 @@
   </svg>
 
   <!-- High-Performance Deferred Scripts (Fast boot under 30ms, catalog streamed non-blocking) -->
+  <!-- Kho phim (1,4 MB) nạp async: đã có trong cache thì app vẽ một lần với kho đầy đủ;
+       lần đầu truy cập thì app vẽ ngay với phim mẫu, kho về sau sẽ được catalog-ready.js áp vào. -->
+  <script src="js/movies-catalog.js?v=2.10.0" async id="fullCatalogScript"></script>
   <script src="js/auth-config.js?v=2.9.1" defer></script>
   <script src="js/data.js?v=2.10.1" defer></script>
   <script src="js/air-schedule.js?v=2.9.1" defer></script>
@@ -349,12 +352,10 @@
   <script src="js/app.js?v=2.9.1" defer></script>
   <script src="js/modules/navigation-ui.js?v=2.10.3" defer></script>
   <script src="js/modules/movie-modal.js?v=2.9.1" defer></script>
-  <script src="js/modules/video-player.js?v=2.10.0" defer></script>
+  <script src="js/modules/video-player.js?v=2.10.4" defer></script>
   <script src="js/modules/search-filter.js?v=2.10.2" defer></script>
   <script src="js/modules/user-cloud-sync.js?v=2.9.7" defer></script>
-  <!-- Kho phim nạp TRƯỚC bootstrap: app vẽ một lần duy nhất với kho đầy đủ -->
-  <script src="js/movies-catalog.js?v=2.10.0" defer></script>
   <script src="js/bootstrap.js?v=2.9.1" defer></script>
-  <script src="js/catalog-ready.js?v=2.9.1" defer></script>
+  <script src="js/catalog-ready.js?v=2.10.4" defer></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 /**
- * @fileoverview Catalog Ready Hook (v2.9.1)
- * bootstrap.js khởi động app TRƯỚC khi movies-catalog.js được nạp (cùng hàng đợi defer),
- * nên lần vẽ đầu chỉ có ~70 phim mẫu → số đếm "Xem Tất Cả (…)" và các hàng phim bị sai.
- * File này chạy ngay sau movies-catalog.js: nạp kho phim đầy đủ rồi vẽ lại trang hiện tại.
+ * @fileoverview Catalog Ready Hook (v2.10.4)
+ * movies-catalog.js (1,4 MB) được nạp async để không chặn lần vẽ đầu:
+ *  - Kho đã có khi app khởi động (thường là lấy từ cache) → app tự nạp, file này không làm gì.
+ *  - Kho về sau khi app đã vẽ với ~70 phim mẫu → nạp kho đầy đủ rồi vẽ lại trang hiện tại.
  */
 (() => {
   "use strict";
@@ -23,9 +23,18 @@
     }
   }
 
-  if (window.app) {
-    applyFullCatalog();
+  function whenAppReady() {
+    if (window.app) {
+      applyFullCatalog();
+    } else {
+      document.addEventListener("DOMContentLoaded", applyFullCatalog, { once: true });
+    }
+  }
+
+  if (Array.isArray(window.NGWYREN_FULL_CATALOG)) {
+    whenAppReady();
   } else {
-    document.addEventListener("DOMContentLoaded", applyFullCatalog, { once: true });
+    const tag = document.getElementById("fullCatalogScript");
+    if (tag) tag.addEventListener("load", whenAppReady, { once: true });
   }
 })();

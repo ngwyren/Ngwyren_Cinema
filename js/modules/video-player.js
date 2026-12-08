@@ -988,6 +988,7 @@
 
     this.destroyHls();
     this._hlsNetworkRetryCount = 0;
+    this._streamGotData = false;
     this.detectedHlsLevels = [];
     this.detectedAdRanges = [];
     this._sponsorMaskRanges = [];
@@ -1056,6 +1057,7 @@
 
       // Đăng ký toàn bộ sự kiện TRƯỚC khi gọi loadSource & attachMedia để không bao giờ bỏ lỡ MANIFEST_PARSED
       this.hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        this._streamGotData = true;
         const levels = this.hlsInstance?.levels || [];
         this.inspectHlsLevels(levels);
         // Tự động khóa độ phân giải 4K cao nhất khi manifest có 4K (height >= 2100 || width >= 3800)
@@ -1250,11 +1252,20 @@
       clearTimeout(this._streamWatchdogTimer);
       this._streamWatchdogTimer = null;
     }
-    this._streamWatchdogTimer = setTimeout(async () => {
+    let watchdogChecks = 0;
+    const runStreamWatchdog = async () => {
       const container = document.getElementById("activeVideoContainer");
       const vEl = document.getElementById("hlsVideoElement");
       if (vEl && !vEl.paused && vEl.currentTime > 0.5) {
         if (container) container.classList.remove("video-is-waiting", "video-is-seeking");
+        return;
+      }
+      // Máy chủ đã phản hồi (đã có danh sách phát / metadata) nghĩa là mạng người xem chậm chứ server không treo:
+      // chờ thêm tới ~24s thay vì khởi động lại sang server khác rồi tải lại từ đầu.
+      watchdogChecks++;
+      const serverIsResponding = this._streamGotData || (vEl && vEl.readyState >= 1);
+      if (serverIsResponding && watchdogChecks < 4 && container && container.classList.contains("video-is-waiting")) {
+        this._streamWatchdogTimer = setTimeout(runStreamWatchdog, 6000);
         return;
       }
       if (container && container.classList.contains("video-is-waiting")) {
@@ -1274,7 +1285,8 @@
           }
         }
       }
-    }, 6000);
+    };
+    this._streamWatchdogTimer = setTimeout(runStreamWatchdog, 6000);
 
     // Đồng bộ thanh thời gian siêu nhẹ (Throttle 250ms, không chạm DOM nền khi đang mở rạp phim, không rebuild HTML mỗi 3s)
     videoEl.ontimeupdate = () => {
