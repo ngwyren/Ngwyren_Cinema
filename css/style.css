@@ -4322,6 +4322,14 @@ body {
   font-weight: 800;
 }
 
+/* Logo IMDb vẽ bằng SVG (Font Awesome Free, CC BY 4.0) để trang chủ không phải tải cả phông Brands */
+.badge-imdb-icon {
+  width: 0.875em;
+  height: 1em;
+  fill: currentColor;
+  vertical-align: -0.125em;
+}
+
 .badge-tmdb {
   background: rgba(1, 180, 228, 0.18);
   color: #01b4e4;

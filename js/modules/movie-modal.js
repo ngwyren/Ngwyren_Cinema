@@ -45,6 +45,9 @@
       return;
     }
 
+    // Tải sẵn thư viện phát video ngay khi mở phim để lúc bấm xem không phải chờ tải
+    if (typeof this.ensureHlsLoaded === "function") this.ensureHlsLoaded();
+
     // Tự động khôi phục đúng tập phim đang xem dở nếu người dùng click từ trang chủ hoặc tìm kiếm
     if ((epIndex === 0 || epIndex === undefined) && movie.type === "series") {
       const histItem = (this.watchHistory || []).find((h) => h && h.slug === movie.slug);

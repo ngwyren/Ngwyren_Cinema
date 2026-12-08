@@ -703,7 +703,7 @@
     this._loadingHlsPromise = new Promise((resolve) => {
       if (typeof document === "undefined") return resolve(false);
       const script = document.createElement("script");
-      script.src = "https://cdn.jsdelivr.net/npm/hls.js@latest";
+      script.src = "https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js";
       script.async = true;
       script.onload = () => resolve(true);
       script.onerror = () => resolve(false);
