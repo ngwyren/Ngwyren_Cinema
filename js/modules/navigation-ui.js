@@ -1246,7 +1246,7 @@
               </button>
             </div>
             <div class="vision-cards-grid-4">
-              ${singlesFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+              ${singlesFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
             </div>
           </section>
 
@@ -1259,7 +1259,7 @@
               </button>
             </div>
             <div class="vision-cards-grid-4">
-              ${seriesFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+              ${seriesFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
             </div>
           </section>
 
@@ -1272,7 +1272,7 @@
               </button>
             </div>
             <div class="vision-cards-grid-4">
-              ${animeFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+              ${animeFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
             </div>
           </section>
 
@@ -1285,7 +1285,7 @@
               </button>
             </div>
             <div class="vision-cards-grid-4">
-              ${netflixFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+              ${netflixFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
             </div>
           </section>
 
@@ -1298,7 +1298,7 @@
               </button>
             </div>
             <div class="vision-cards-grid-4">
-              ${koreanFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+              ${koreanFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
             </div>
           </section>
 
@@ -1312,7 +1312,7 @@
                 </button>
               </div>
               <div class="vision-cards-grid-4">
-                ${chineseFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+                ${chineseFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
               </div>
             </section>
           ` : ""}
@@ -1327,7 +1327,7 @@
                 </button>
               </div>
               <div class="vision-cards-grid-4">
-                ${hollywoodFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+                ${hollywoodFeatured.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
               </div>
             </section>
           ` : ""}
@@ -1341,7 +1341,7 @@
             </div>
             ${this.getActiveFiltersCount() > 0 ? this.renderActiveFilterChipsHTML() : ""}
             <div class="vision-cards-grid-4" id="exploreAllMoviesGrid">
-              ${exploreGridList.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx)).join("")}
+              ${exploreGridList.map((m, idx) => this.renderVisionFeatureCardHTML(m, idx, true)).join("")}
             </div>
             <div class="explore-load-more-wrap">
               ${remainingCount > 0 ? `
@@ -2213,11 +2213,12 @@
     `;
   },
 
-  renderVisionFeatureCardHTML(movie, index = 99) {
+  renderVisionFeatureCardHTML(movie, index = 99, belowFold = false) {
     const inMyList = this.isInMyList(movie);
-    const isAboveFold = index < 4;
+    // Chỉ hàng đầu tiên tải ngay; không đặt ưu tiên cao để ảnh nền hero được tải trước
+    const isAboveFold = !belowFold && index < 4;
     const loadAttr = isAboveFold
-      ? `loading="eager" fetchpriority="high" decoding="async"`
+      ? `loading="eager" decoding="async"`
       : `loading="lazy" fetchpriority="low" decoding="async"`;
     const primaryGenre = (movie.genres && movie.genres[0]) || (movie.type === "series" ? "Phim Bộ" : "Điện Ảnh");
     const isWaveCard = index < 8;

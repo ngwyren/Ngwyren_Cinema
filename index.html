@@ -39,6 +39,7 @@
        Server video chỉ cần khi xem phim → dùng dns-prefetch (bên dưới) thay vì mở sẵn kết nối. -->
   <link rel="preconnect" href="https://phimimg.com" />
   <link rel="dns-prefetch" href="https://phimimg.com" />
+  <link rel="preconnect" href="https://image.tmdb.org" />
   <link rel="dns-prefetch" href="https://a.kvp726.com" />
   <link rel="dns-prefetch" href="https://s6.kkphimplayer6.com" />
   <link rel="dns-prefetch" href="https://s3.phim1280.tv" />
@@ -346,13 +347,14 @@
   <script src="js/air-schedule.js?v=2.9.1" defer></script>
   <script src="js/core/system-bus.js?v=2.9.1" defer></script>
   <script src="js/app.js?v=2.9.1" defer></script>
-  <script src="js/modules/navigation-ui.js?v=2.10.0" defer></script>
+  <script src="js/modules/navigation-ui.js?v=2.10.3" defer></script>
   <script src="js/modules/movie-modal.js?v=2.9.1" defer></script>
   <script src="js/modules/video-player.js?v=2.10.0" defer></script>
   <script src="js/modules/search-filter.js?v=2.10.2" defer></script>
   <script src="js/modules/user-cloud-sync.js?v=2.9.7" defer></script>
-  <script src="js/bootstrap.js?v=2.9.1" defer></script>
+  <!-- Kho phim nạp TRƯỚC bootstrap: app vẽ một lần duy nhất với kho đầy đủ -->
   <script src="js/movies-catalog.js?v=2.10.0" defer></script>
+  <script src="js/bootstrap.js?v=2.9.1" defer></script>
   <script src="js/catalog-ready.js?v=2.9.1" defer></script>
 </body>
 </html>
