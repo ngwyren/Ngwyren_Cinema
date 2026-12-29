@@ -47,6 +47,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "Kho phim và lịch chiếu đã ở trạng thái tối ưu nhất, không có thay đổi."
           else
-            git commit -m "chore(auto-update): cập nhật phim mới, khử trùng lặp bản chất lượng cao nhất & bảo trì định kỳ [skip ci]"
+            git commit -m "chore(auto-update): cập nhật phim mới, khử trùng lặp bản chất lượng cao nhất & bảo trì định kỳ"
             git push origin main
           fi
