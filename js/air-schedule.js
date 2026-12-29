@@ -207,7 +207,7 @@ window.NGWYREN_AIR_SCHEDULE = {
         "Kiếm Hiệp",
         "Tiên Hiệp"
       ],
-      "currentEpisode": "Tập 214",
+      "currentEpisode": "Full",
       "country": "Trung Quốc",
       "rating": 9.6,
       "source": "donghua"
@@ -331,10 +331,10 @@ window.NGWYREN_AIR_SCHEDULE = {
     {
       "slug": "huyen-huyen-ta-thien-menh-trum-phan-dien",
       "title": "Huyền Huyễn: Ta! Thiên Mệnh Trùm Phản Diện",
-      "originTitle": "Huyền Huyễn: Ta! Thiên Mệnh Trùm Phản Diện",
+      "originTitle": "The Heavenly Fate Villain",
       "poster": "https://phimimg.com/uploads/movies/20260726/huyen-huyen-ta-thien-menh-trum-phan-dien-poster.webp",
       "backdrop": "https://phimimg.com/uploads/movies/20260726/huyen-huyen-ta-thien-menh-trum-phan-dien-thumb.webp",
-      "quality": "1080",
+      "quality": "1080p Full HD",
       "language": "Vietsub + Thuyết Minh",
       "airTime": "11:00 Trưa",
       "genres": [
@@ -342,7 +342,7 @@ window.NGWYREN_AIR_SCHEDULE = {
         "Tiên Hiệp",
         "Tu Tiên"
       ],
-      "currentEpisode": "Tập 12",
+      "currentEpisode": "Tập 31",
       "country": "Trung Quốc",
       "rating": 9.6,
       "source": "donghua"
@@ -823,7 +823,7 @@ window.NGWYREN_AIR_SCHEDULE = {
         "Kiếm Hiệp",
         "Tiên Hiệp"
       ],
-      "currentEpisode": "Tập 214",
+      "currentEpisode": "Full",
       "country": "Trung Quốc",
       "rating": 9.6,
       "source": "donghua"
