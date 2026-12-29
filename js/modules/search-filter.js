@@ -160,13 +160,15 @@
     if (!src || src.startsWith("data:") || w < 2 || h < 2 || typeof createImageBitmap !== "function") return;
     if (!this._searchThumbs) this._searchThumbs = new Map();
     if (this._searchThumbs.has(src)) return;
-    const TW = 96;
-    const TH = 136;
+    // Ô hiển thị 48x68: vẽ ở 2x, hoặc 3x trên màn hình mật độ cao, để ảnh không bị mềm
+    const density = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1)));
+    const TW = 48 * density;
+    const TH = 68 * density;
     // Cắt giữa ảnh theo đúng tỉ lệ khung (giống object-fit: cover)
     const scale = Math.max(TW / w, TH / h);
     const sw = Math.min(w, Math.round(TW / scale));
     const sh = Math.min(h, Math.round(TH / scale));
-    createImageBitmap(img, Math.floor((w - sw) / 2), Math.floor((h - sh) / 2), sw, sh, { resizeWidth: TW, resizeHeight: TH, resizeQuality: "medium" })
+    createImageBitmap(img, Math.floor((w - sw) / 2), Math.floor((h - sh) / 2), sw, sh, { resizeWidth: TW, resizeHeight: TH, resizeQuality: "high" })
       .then((bmp) => {
         const canvas = document.createElement("canvas");
         canvas.width = TW;

@@ -2223,8 +2223,13 @@
     const primaryGenre = (movie.genres && movie.genres[0]) || (movie.type === "series" ? "Phim Bộ" : "Điện Ảnh");
     const isWaveCard = index < 8;
     const staggerIdx = Math.min(index, 7);
-    const cardImg = this.getMovieBackdrop(movie) || this.getMoviePoster(movie);
-    const cardFallback = this.getMoviePoster(movie) || cardImg;
+    // Poster TMDB cỡ w500 bị kéo ra thẻ ngang sẽ mờ trên màn hình lớn → lấy cỡ w780
+    const sharpTmdb = (u) => (u || "").replace("image.tmdb.org/t/p/w500/", "image.tmdb.org/t/p/w780/");
+    // Poster dọc 500px của phimimg cũng mờ khi kéo ra thẻ ngang: nguồn thường có ảnh ngang 780px cùng tên (-thumb).
+    // Phim nào không có ảnh -thumb thì onerror bên dưới tự quay về poster.
+    const landscapeThumb = (u) => /phimimg\.com\/uploads\/movies\/[^?#]*-poster\.(webp|jpg)$/.test(u) ? u.replace(/-poster\.(webp|jpg)$/, "-thumb.$1") : u;
+    const cardImg = landscapeThumb(sharpTmdb(this.getMovieBackdrop(movie) || this.getMoviePoster(movie)));
+    const cardFallback = sharpTmdb(this.getMoviePoster(movie) || cardImg);
     return `
       <article class="vision-feature-card${isWaveCard ? " ps5-wave-card" : ""}"
                style="--card-stagger: ${staggerIdx};"

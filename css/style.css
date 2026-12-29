@@ -12830,7 +12830,8 @@ html[data-ps5-motion="false"] .vision-card-seemore {
   width: 100%;
   height: 100%;
   border-radius: 0 !important;
-  transform: scale(1.001);
+  /* Không phóng 1.001 lúc đứng yên: phóng lệch tỉ lệ buộc trình duyệt nội suy lại ảnh, làm ảnh mềm đi */
+  transform: none;
   transform-origin: center 40%;
   -webkit-backface-visibility: visible !important;
   backface-visibility: visible !important;
