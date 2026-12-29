@@ -12,7 +12,14 @@ const scriptPath = path.resolve(__dirname, 'maintain_and_update.py');
 console.log('=== NGWYREN CINEMA SCHEDULED AUTO-UPDATE & WEB MAINTENANCE ===');
 console.log(`Executing maintenance engine: ${scriptPath}`);
 
-const proc = spawn('python3', [scriptPath], { stdio: 'inherit' });
+// Windows không có lệnh "python3": dùng NGWYREN_PYTHON nếu được chỉ định, mặc định "python" trên Windows
+const pythonCmd = process.env.NGWYREN_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const proc = spawn(pythonCmd, [scriptPath], { stdio: 'inherit' });
+
+proc.on('error', (err) => {
+  console.error(`\n[ERROR] Không chạy được Python ("${pythonCmd}"): ${err.message}`);
+  process.exit(1);
+});
 
 proc.on('close', (code) => {
   if (code === 0) {

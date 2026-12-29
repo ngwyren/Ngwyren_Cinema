@@ -22,6 +22,10 @@ WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG_PATH = os.path.join(WORKSPACE, "js/movies-catalog.js")
 SCHEDULE_PATH = os.path.join(WORKSPACE, "js/air-schedule.js")
 
+SYNOPSIS_MAX = 1500
+# Chặn ghi đè nếu một lần chạy làm kho phim hụt quá nhiều (dữ liệu nguồn lỗi, gộp nhầm hàng loạt)
+MAX_SHRINK_RATIO = 0.05
+
 AD_KEYWORDS = [
     "i999", "i999.ai", "cwin", "quảng cáo", "quang cao", "nhà cái", "cá cược", "cá độ", "đặt cược",
     "tài xỉu", "bắn cá", "nổ hũ", "soi kèo", "kèo bóng", "casino", "sòng bài", "rút tiền 24/7",
@@ -284,8 +288,10 @@ def sanitize_movie(m):
     m["sectionTags"] = tags
 
     syn = clean_ad_text(m.get("synopsis") or "")
-    if len(syn) > 220:
-        syn = syn[:220].rsplit(" ", 1)[0].rstrip(".,;:") + "..."
+    # Trang hiển thị nguyên văn mô tả trong bảng chi tiết phim: chỉ cắt khi dài bất thường,
+    # không cắt cụt mô tả đang có (trước đây cắt còn 220 ký tự làm mất nội dung của hàng trăm phim).
+    if len(syn) > SYNOPSIS_MAX:
+        syn = syn[:SYNOPSIS_MAX].rsplit(" ", 1)[0].rstrip(".,;:") + "..."
     m["synopsis"] = syn
 
     m.pop("ambientColors", None)
@@ -351,7 +357,13 @@ def deduplicate_catalog(catalog):
             prev_src = prev_eps[0].get("source", "") if prev_eps else ""
             y1 = int(prev.get("year") or 2025)
             y2 = int(item.get("year") or 2025)
-            if prev.get("type") == "single" and item.get("type") == "single" and abs(y1 - y2) >= 3 and first_src != prev_src:
+            both_single = prev.get("type") == "single" and item.get("type") == "single"
+            # Trùng tên Việt nhưng tên gốc khác hẳn (vd. "Truy Sát": Wanted 2008 vs Kill It 2019) là hai phim khác nhau,
+            # kể cả khi một bên là phim lẻ và bên kia là phim bộ.
+            o1 = re.sub(r"[^a-z0-9]+", " ", to_ascii(prev.get("originTitle") or "")).strip()
+            o2 = re.sub(r"[^a-z0-9]+", " ", to_ascii(item.get("originTitle") or "")).strip()
+            different_origin = bool(o1 and o2 and o1 != o2)
+            if abs(y1 - y2) >= 3 and first_src != prev_src and (both_single or different_origin):
                 t_key = f"{t_key} {y2}"
 
         existing = by_title_key.get(t_key)
@@ -445,6 +457,14 @@ def fetch_kk_detail(slug):
                 year = int(year)
             except Exception:
                 year = 2026
+            # Điểm thật từ TMDB nếu nguồn có; không có thì giữ mức mặc định cũ
+            rating = 9.2
+            try:
+                vote = float((movie.get("tmdb") or {}).get("vote_average") or 0)
+                if 0 < vote <= 10:
+                    rating = round(vote, 1)
+            except Exception:
+                pass
             item = {
                 "id": f"kk-{slug}",
                 "slug": slug,
@@ -461,7 +481,7 @@ def fetch_kk_detail(slug):
                 "episodeCurrent": movie.get("episode_current", "Full"),
                 "episodeTotal": str(movie.get("episode_total") or len(eps)),
                 "year": year,
-                "rating": 9.2,
+                "rating": rating,
                 "matchScore": 96,
                 "country": c_name,
                 "countrySlug": c_slug,
@@ -599,10 +619,17 @@ def main():
         if new_movies:
             catalog = new_movies + catalog
 
+    loaded_count = len(catalog)
     deduped = deduplicate_catalog(catalog)
 
-    with open(CATALOG_PATH, "w", encoding="utf-8") as f:
-        f.write("window.NGWYREN_FULL_CATALOG=" + json.dumps(deduped, ensure_ascii=False, separators=(",", ":")) + ";\n")
+    if loaded_count and len(deduped) < loaded_count * (1 - MAX_SHRINK_RATIO):
+        print(f"Error: kho phim tụt từ {loaded_count} xuống {len(deduped)} phim, dừng lại và KHÔNG ghi đè tệp.")
+        sys.exit(1)
+
+    # Mỗi phim một dòng (đúng định dạng tệp hiện có) để diff trên Git đọc được
+    lines = ",\n".join(json.dumps(mv, ensure_ascii=False, separators=(",", ":")) for mv in deduped)
+    with open(CATALOG_PATH, "w", encoding="utf-8", newline="\n") as f:
+        f.write("window.NGWYREN_FULL_CATALOG=[\n" + lines + "\n];\n")
     print(f"[SAVE] Wrote {len(deduped)} clean, deduplicated movies to {CATALOG_PATH}.")
 
     repair_air_schedule(deduped)
